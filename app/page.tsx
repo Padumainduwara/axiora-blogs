@@ -1,71 +1,155 @@
-import Link from 'next/link';
+'use client';
+
+import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabaseClient';
+import { AnimatedPostCard } from '@/components/AnimatedPostCard';
+import Link from 'next/link';
+import { Button } from '@/components/ui/button';
+import { ArrowRight } from 'lucide-react';
+import { CategoryFilter } from '@/components/CategoryFilter';
+import { FeaturedPostSlider } from '@/components/FeaturedPostSlider'; 
 
-// Revalidate every hour
-export const revalidate = 3600;
+// Define types for better code quality
+type Post = {
+  id: number;
+  title: string;
+  slug: string;
+  image_url?: string;
+  created_at: string;
+  category_id: number;
+  sub_category_id?: number;
+  categories?: { name: string };
+  sub_categories?: { name: string, slug: string };
+  content?: string;
+  is_featured: boolean;
+};
 
-async function getPosts() {
-  const { data: posts, error } = await supabase
-    .from('posts')
-    .select('*')
-    .order('created_at', { ascending: false }); // Aluthma post eka mulata
+type Category = {
+    id: number;
+    name: string;
+};
 
-  if (error) {
-    console.error('Error fetching posts:', error);
-    return [];
+type SubCategory = {
+    id: number;
+    name: string;
+    parent_category_id: number;
+};
+
+export default function HomePage() {
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [subCategories, setSubCategories] = useState<SubCategory[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedValue, setSelectedValue] = useState<string>('all');
+
+  useEffect(() => {
+    async function fetchData() {
+      setLoading(true);
+      const [postsRes, catRes, subCatRes] = await Promise.all([
+        supabase
+          .from('posts')
+          .select('*, like_count, categories(name), sub_categories(name, slug)')
+          .order('created_at', { ascending: false }),
+        supabase.from('categories').select('id, name'),
+        supabase.from('sub_categories').select('id, name, parent_category_id')
+      ]);
+
+      if (postsRes.error) console.error('Error fetching posts:', postsRes.error);
+      if (catRes.error) console.error('Error fetching categories:', catRes.error);
+      if (subCatRes.error) console.error('Error fetching sub-categories:', subCatRes.error);
+
+      setPosts(postsRes.data || []);
+      setCategories(catRes.data || []);
+      setSubCategories(subCatRes.data || []);
+      setLoading(false);
+    }
+    fetchData();
+  }, []);
+
+  // Get ALL featured posts for the slider
+  const featuredPosts = posts.filter(p => p.is_featured);
+  // If no posts are featured, use the 3 latest as a fallback
+  if (featuredPosts.length === 0 && posts.length > 0) {
+      featuredPosts.push(...posts.slice(0, 3));
   }
-  return posts;
-}
 
-export default async function HomePage() {
-  const posts = await getPosts();
+
+  // Filter latest posts, excluding ALL featured posts
+  const latestPosts = posts
+    .filter(p => !p.is_featured) 
+    .filter(p => {
+        if (selectedValue === 'all') return true;
+        // THIS IS THE NEW LOGIC
+        if (selectedValue.startsWith('cat-')) {
+            return p.category_id === parseInt(selectedValue.split('-')[1]);
+        }
+        if (selectedValue.startsWith('sub-')) {
+            return p.sub_category_id === parseInt(selectedValue.split('-')[1]);
+        }
+        return true;
+    })
+    .slice(0, 12);
+
+  if (loading) {
+    return <div className="container py-12 text-center">Loading posts...</div>;
+  }
 
   return (
-    <div className="bg-gray-50 min-h-screen">
-      <header className="bg-white shadow-sm">
-        <div className="max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8">
-          <h1 className="text-4xl font-extrabold text-gray-900 tracking-tight">
-            Axiora Blogs
-          </h1>
-          <p className="mt-2 text-lg text-gray-500">
-            Exploring Science, Technology, Engineering, and Mathematics
-          </p>
-        </div>
-      </header>
+    <>
+      <section className="container pt-12 pb-16 text-center">
+        <h1 className="text-5xl md:text-7xl font-extrabold tracking-tighter leading-tight mb-4 bg-clip-text text-transparent bg-gradient-to-r from-primary to-secondary-foreground py-2">
+          Axiora Blogs
+        </h1>
+        <p className="max-w-2xl mx-auto text-lg text-muted-foreground">
+          Exploring the frontiers of Science, Technology, Engineering, and Mathematics. Your daily dose of innovation and discovery.
+        </p>
+      </section>
 
-      <main className="max-w-7xl mx-auto py-12 px-4 sm:px-6 lg:px-8">
-        <h2 className="text-3xl font-bold text-gray-800 mb-8">Latest Posts</h2>
-        
-        {posts.length === 0 ? (
-          <p className="text-center text-gray-500">No posts yet. Stay tuned!</p>
-        ) : (
-          <div className="grid gap-8 md:grid-cols-2 lg:grid-cols-3">
-            {posts.map((post) => (
-              <Link href={`/blog/${post.slug}`} key={post.id}>
-                <div className="bg-white rounded-xl shadow-md overflow-hidden transform hover:scale-105 transition-transform duration-300 ease-in-out cursor-pointer group">
-                  <div className="relative">
-                    {post.image_url && (
-                       <img
-                          className="h-48 w-full object-cover"
-                          src={post.image_url}
-                          alt={post.title}
-                        />
-                    )}
-                  </div>
-                  <div className="p-6">
-                    <h3 className="text-xl font-semibold text-gray-900 group-hover:text-blue-600">
-                      {post.title}
-                    </h3>
-                    <p className="mt-4 text-gray-500 text-sm">
-                      {new Date(post.created_at).toLocaleDateString()}
-                    </p>
-                  </div>
-                </div>
-              </Link>
-            ))}
-          </div>
+      <div className="container pb-12 space-y-16 md:space-y-24">
+        {featuredPosts.length > 0 && (
+          <section>
+              <h2 className="text-3xl font-bold tracking-tight mb-8 text-center">Featured Posts</h2>
+              <div className="mx-auto"> 
+                {/* Use the new slider component */}
+                <FeaturedPostSlider posts={featuredPosts} />
+              </div>
+          </section>
         )}
-      </main>
-    </div>
+
+        <section>
+          <div className="flex flex-col items-start gap-4 mb-8 sm:flex-row sm:items-center sm:justify-between">
+            <h2 className="text-3xl font-bold tracking-tight">Latest Posts</h2>
+            <CategoryFilter 
+                categories={categories}
+                subCategories={subCategories}
+                selectedValue={selectedValue}
+                setSelectedValue={setSelectedValue}
+            />
+          </div>
+          
+          {latestPosts.length > 0 ? (
+  <>
+    <div className="grid gap-8 md:grid-cols-2 lg:grid-cols-3">
+      {latestPosts.map((post, index) => (
+        // Use the new animated component and pass the index
+        <AnimatedPostCard key={post.id} post={post} index={index} />
+      ))}
+                </div>
+                 <div className="text-center mt-12">
+                    <Link href="/blog">
+                        <Button variant="outline">
+                            View All Posts <ArrowRight className="ml-2 h-4 w-4" />
+                        </Button>
+                    </Link>
+                </div>
+              </>
+          ) : (
+              <p className="text-center text-muted-foreground pt-10">
+                No posts found for this category. Try selecting another one!
+              </p>
+          )}
+        </section>
+      </div>
+    </>
   );
 }
